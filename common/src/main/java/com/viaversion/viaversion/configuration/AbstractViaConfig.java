@@ -190,7 +190,7 @@ public class AbstractViaConfig extends Config implements ViaVersionConfig {
         ignore1_20_5To1_21_4ClickItems = getBoolean("ignore-1_20_5-1_21_4-click-items", true);
         sendPlayerDetails = getBoolean("send-player-details", true);
         sendServerDetails = getBoolean("send-server-details", true);
-        translateOnlineModeLogin = getBoolean("translate-online-mode-login", true);
+        translateOnlineModeLogin = getBoolean("translate-online-mode-login", false);
         packetTrackerConfig = loadRateLimitConfig(getSection("packet-limiter"), "%pps", 1);
         packetSizeTrackerConfig = loadRateLimitConfig(getSection("packet-size-limiter"), "%bps", 1024);
 

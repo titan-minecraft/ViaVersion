@@ -216,7 +216,7 @@ ignore-1_20_5-1_21_4-click-items: true
 #
 # Allows 26.4+ clients to join older online-mode Spigot/Paper servers without a proxy by letting ViaVersion perform the 26.4 login key exchange and translate the server's session check.
 # Only affects clients that would otherwise be disconnected; where the server does not support it, they are still disconnected.
-translate-online-mode-login: true
+translate-online-mode-login: false
 #
 #----------------------------------------------------------#
 #             1.9+ CLIENTS ON 1.8 SERVERS OPTIONS          #
