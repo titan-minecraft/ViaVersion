@@ -20,29 +20,11 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  * SOFTWARE.
  */
-package com.viaversion.viaversion.api.type.types.item;
+package com.viaversion.viaversion.api.type.types.chunk;
 
-import com.viaversion.viaversion.api.minecraft.item.Item;
-import com.viaversion.viaversion.api.type.Types;
-import io.netty.buffer.ByteBuf;
+public final class ChunkBiomesType26_4 extends ChunkBiomesType1_19_4 {
 
-public class ItemShortArrayType1_13_2 extends BaseItemArrayType {
-
-    @Override
-    public Item[] read(ByteBuf buffer) {
-        int amount = Types.SHORT.readPrimitive(buffer);
-        Item[] array = new Item[amount];
-        for (int i = 0; i < amount; i++) {
-            array[i] = Types.ITEM1_13_2.read(buffer);
-        }
-        return array;
-    }
-
-    @Override
-    public void write(ByteBuf buffer, Item[] object) {
-        Types.SHORT.writePrimitive(buffer, (short) object.length);
-        for (Item o : object) {
-            Types.ITEM1_13_2.write(buffer, o);
-        }
+    public ChunkBiomesType26_4(final int ySectionCount, final int globalPaletteBiomeBits) {
+        super(ySectionCount, new BiomePaletteType26_4(globalPaletteBiomeBits));
     }
 }

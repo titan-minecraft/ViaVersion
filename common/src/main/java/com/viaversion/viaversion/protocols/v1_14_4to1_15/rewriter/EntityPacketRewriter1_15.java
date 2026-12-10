@@ -18,7 +18,6 @@
 package com.viaversion.viaversion.protocols.v1_14_4to1_15.rewriter;
 
 import com.viaversion.viaversion.api.Via;
-import com.viaversion.viaversion.api.minecraft.ClientWorld;
 import com.viaversion.viaversion.api.minecraft.entities.EntityType;
 import com.viaversion.viaversion.api.minecraft.entities.EntityTypes1_15;
 import com.viaversion.viaversion.api.minecraft.entitydata.EntityData;
@@ -29,6 +28,7 @@ import com.viaversion.viaversion.api.type.types.version.Types1_14;
 import com.viaversion.viaversion.protocols.v1_14_3to1_14_4.packet.ClientboundPackets1_14_4;
 import com.viaversion.viaversion.protocols.v1_14_4to1_15.Protocol1_14_4To1_15;
 import com.viaversion.viaversion.protocols.v1_14_4to1_15.packet.ClientboundPackets1_15;
+import com.viaversion.viaversion.protocols.v1_14_4to1_15.storage.DeadStatusStorage;
 import com.viaversion.viaversion.rewriter.EntityRewriter;
 import java.util.List;
 
@@ -61,38 +61,20 @@ public class EntityPacketRewriter1_15 extends EntityRewriter<ClientboundPackets1
             }
         });
 
-        protocol.registerClientbound(ClientboundPackets1_14_4.ADD_PLAYER, new PacketHandlers() {
-            @Override
-            public void register() {
-                map(Types.VAR_INT); // 0 - Entity ID
-                map(Types.UUID); // 1 - Player UUID
-                map(Types.DOUBLE); // 2 - X
-                map(Types.DOUBLE); // 3 - Y
-                map(Types.DOUBLE); // 4 - Z
-                map(Types.BYTE); // 5 - Yaw
-                map(Types.BYTE); // 6 - Pitch
+        registerLegacyAddPlayer(ClientboundPackets1_14_4.ADD_PLAYER, null, null);
+        protocol.appendClientbound(ClientboundPackets1_14_4.ADD_PLAYER, wrapper -> {
+            int entityId = wrapper.get(Types.VAR_INT, 0);
+            wrapper.user().getEntityTracker(protocol).addEntity(entityId, EntityTypes1_15.PLAYER);
 
-                handler(wrapper -> {
-                    int entityId = wrapper.get(Types.VAR_INT, 0);
-                    wrapper.user().getEntityTracker(protocol).addEntity(entityId, EntityTypes1_15.PLAYER);
-
-                    sendEntityDataPacket(wrapper, entityId);
-                });
-            }
+            sendEntityDataPacket(wrapper, entityId);
         });
 
         protocol.registerClientbound(ClientboundPackets1_14_4.RESPAWN, new PacketHandlers() {
             @Override
             public void register() {
                 map(Types.INT);
-                handler(wrapper -> {
-                    final ClientWorld clientWorld = wrapper.user().storables(protocol).clientWorld();
-                    int dimensionId = wrapper.get(Types.INT, 0);
-                    if (clientWorld.setEnvironment(dimensionId)) {
-                        tracker(wrapper.user()).clearEntities();
-                    }
-                    wrapper.write(Types.LONG, 0L); // Level Seed
-                });
+                handler(clientWorldTrackerHandler(0, true));
+                create(Types.LONG, 0L); // Level Seed
             }
         });
 
@@ -111,12 +93,7 @@ public class EntityPacketRewriter1_15 extends EntityRewriter<ClientboundPackets1
                 map(Types.BOOLEAN); // 6 - Reduce Debug Info
 
                 handler(wrapper -> wrapper.write(Types.BOOLEAN, !Via.getConfig().is1_15InstantRespawn())); // Show Death Screen
-                handler(wrapper -> {
-                    final int dimension = wrapper.get(Types.INT, 1);
-                    final ClientWorld clientWorld = wrapper.user().storables(protocol).clientWorld();
-
-                    clientWorld.setEnvironment(dimension);
-                });
+                handler(clientWorldTrackerHandler(1, false));
             }
         });
 
@@ -130,6 +107,27 @@ public class EntityPacketRewriter1_15 extends EntityRewriter<ClientboundPackets1
 
         filter().type(EntityTypes1_15.LIVING_ENTITY).addIndex(12);
         filter().type(EntityTypes1_15.WOLF).removeIndex(18);
+
+        filter().type(EntityTypes1_15.PLAYER).index(8).handler((event, data) -> {
+            final float health = data.value();
+            final boolean isDead = health <= 0.0F;
+
+            final DeadStatusStorage deadStatus = event.trackedEntity().get(DeadStatusStorage.class);
+            if (deadStatus == null) {
+                event.trackedEntity().put(new DeadStatusStorage(isDead));
+                // if they are dead the first time it gets tracked, that means they were already dying when starting to be tracked, so we don't send the "died right now" event
+                return;
+            }
+
+            if (isDead && !deadStatus.wasDead()) {
+                final PacketWrapper entityEvent = PacketWrapper.create(ClientboundPackets1_15.ENTITY_EVENT, event.user());
+                entityEvent.write(Types.INT, event.entityId()); // Entity ID
+                entityEvent.write(Types.BYTE, (byte) 3); // Event ID (3 = Death)
+                entityEvent.send(Protocol1_14_4To1_15.class);
+            }
+
+            deadStatus.setDead(isDead);
+        });
     }
 
 

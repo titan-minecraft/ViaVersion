@@ -28,6 +28,7 @@ import com.viaversion.viaversion.api.minecraft.data.StructuredDataContainer;
 import com.viaversion.viaversion.api.minecraft.data.StructuredDataKey;
 import com.viaversion.viaversion.api.minecraft.item.Item;
 import com.viaversion.viaversion.api.minecraft.item.StructuredItemTemplate;
+import com.viaversion.viaversion.api.minecraft.item.data.ItemModel;
 import com.viaversion.viaversion.api.minecraft.item.data.PotDecorations1_20_5;
 import com.viaversion.viaversion.api.minecraft.item.data.PotDecorations26_3;
 import com.viaversion.viaversion.api.minecraft.item.data.consumable.ConsumeEffect;
@@ -58,6 +59,19 @@ import org.checkerframework.checker.nullness.qual.Nullable;
 public final class BlockItemPacketRewriter26_3 extends StructuredItemRewriter<ClientboundPacket26_1, ServerboundPacket26_3, Protocol26_2To26_3> {
 
     private static final Set<String> NEW_MAP_DECORATION_TYPES = Set.of("abandoned_camp", "ancient_city", "desert_pyramid", "mineshaft", "ocean_ruin_warm");
+    private static final Map<String, String> EXPLORER_MAP_DECORATION_TO_MODEL = Map.ofEntries(
+        Map.entry("red_x", "buried_treasure_map"),
+        Map.entry("monument", "ocean_monument_map"),
+        Map.entry("mansion", "woodland_mansion_map"),
+        Map.entry("trial_chambers", "buried_trial_chambers_map"),
+        Map.entry("village_desert", "desert_village_map"),
+        Map.entry("village_plains", "plains_village_map"),
+        Map.entry("village_savanna", "savanna_village_map"),
+        Map.entry("village_snowy", "snowy_village_map"),
+        Map.entry("village_taiga", "taiga_village_map"),
+        Map.entry("swamp_hut", "swamp_hut_map"),
+        Map.entry("jungle_temple", "jungle_pyramid_map")
+    );
     private static final int TELEPORT_RANDOMLY_EFFECT = 3;
     private static final String TRIM_PALETTE_PREFIX = "trim/";
     private static final int BREWING_STAND_MENU_TYPE = 11;
@@ -217,6 +231,10 @@ public final class BlockItemPacketRewriter26_3 extends StructuredItemRewriter<Cl
     }
 
     private void appendItemDataFixComponents(final UserConnection connection, final Item item, final StructuredDataContainer container) {
+        final String model = explorerMapModel(container);
+        if (model != null) {
+            container.set(StructuredDataKey.ITEM_MODEL, new ItemModel(Key.of(model)));
+        }
         final ProtocolVersion serverVersion = connection.getProtocolInfo().serverProtocolVersion();
         if (serverVersion.olderThanOrEqualTo(ProtocolVersion.v1_12_2)) {
             // Axes only started stripping logs in 1.13
@@ -264,10 +282,10 @@ public final class BlockItemPacketRewriter26_3 extends StructuredItemRewriter<Cl
         });
         container.replace(StructuredDataKey.POT_DECORATIONS1_20_5, VersionedTypes.V26_3.structuredDataKeys().potDecorations, decorations -> {
             return new PotDecorations26_3(
-                new StructuredItemTemplate(decorations.backItem(), 1),
-                new StructuredItemTemplate(decorations.leftItem(), 1),
-                new StructuredItemTemplate(decorations.rightItem(), 1),
-                new StructuredItemTemplate(decorations.frontItem(), 1)
+                potDecorationTemplate(decorations.backItem()),
+                potDecorationTemplate(decorations.leftItem()),
+                potDecorationTemplate(decorations.rightItem()),
+                potDecorationTemplate(decorations.frontItem())
             );
         });
         container.replace(StructuredDataKey.CONSUMABLE1_21_2, StructuredDataKey.CONSUMABLE26_3, consumable -> {
@@ -293,13 +311,12 @@ public final class BlockItemPacketRewriter26_3 extends StructuredItemRewriter<Cl
         container.remove(StructuredDataKey.WAXED);
         container.remove(StructuredDataKey.CUSHION_COLOR);
 
-
         final CompoundTag mapDecorations = container.get(StructuredDataKey.MAP_DECORATIONS);
         if (mapDecorations != null) {
             for (final Map.Entry<String, Tag> entry : mapDecorations.entrySet()) {
                 final StringTag typeTag = ((CompoundTag) entry.getValue()).getStringTag("type");
                 if (NEW_MAP_DECORATION_TYPES.contains(Key.stripMinecraftNamespace(typeTag.getValue()))) {
-                    typeTag.setValue("village_plains");
+                    typeTag.setValue("target_x");
                 }
             }
         }
@@ -365,6 +382,11 @@ public final class BlockItemPacketRewriter26_3 extends StructuredItemRewriter<Cl
         }
     }
 
+    private static @Nullable Item potDecorationTemplate(final int id) {
+        // Templates cannot be air, absent sides are bricks
+        return id > 0 ? new StructuredItemTemplate(id, 1) : null;
+    }
+
     private static int potDecorationId(final @Nullable Item decoration) {
         return decoration != null ? decoration.identifier() : Protocol26_2To26_3.MAPPINGS.getFullItemMappings().id("brick");
     }
@@ -383,6 +405,10 @@ public final class BlockItemPacketRewriter26_3 extends StructuredItemRewriter<Cl
         final Integer mapColor = container.get(StructuredDataKey.MAP_COLOR);
         if (mapColor != null) {
             backupTag.putInt("map_color", mapColor);
+        }
+
+        if (explorerMapModel(container) != null) {
+            backupTag.putBoolean("added_item_model", true);
         }
     }
 
@@ -423,6 +449,10 @@ public final class BlockItemPacketRewriter26_3 extends StructuredItemRewriter<Cl
         if (mapColorTag != null) {
             container.set(StructuredDataKey.MAP_COLOR, mapColorTag.asInt());
         }
+
+        if (backupTag.remove("added_item_model") != null) {
+            container.remove(StructuredDataKey.ITEM_MODEL);
+        }
     }
 
     private Holder<ArmorTrimMaterial1_20_5> restoreTrimMaterial(final Holder<ArmorTrimMaterial26_3> holder, final CompoundTag tag) {
@@ -446,5 +476,28 @@ public final class BlockItemPacketRewriter26_3 extends StructuredItemRewriter<Cl
             overrides,
             material.description()
         ));
+    }
+
+    private static @Nullable String explorerMapModel(final StructuredDataContainer container) {
+        if (container.has(StructuredDataKey.ITEM_MODEL)) {
+            return null;
+        }
+
+        final CompoundTag mapDecorations = container.get(StructuredDataKey.MAP_DECORATIONS);
+        if (mapDecorations == null) {
+            return null;
+        }
+
+        // Finds the 26.3 map item model based on at least one of the map decorations
+        for (final Map.Entry<String, Tag> entry : mapDecorations.entrySet()) {
+            final StringTag typeTag = ((CompoundTag) entry.getValue()).getStringTag("type");
+            if (typeTag != null) {
+                final String model = EXPLORER_MAP_DECORATION_TO_MODEL.get(Key.stripMinecraftNamespace(typeTag.getValue()));
+                if (model != null) {
+                    return model;
+                }
+            }
+        }
+        return null;
     }
 }

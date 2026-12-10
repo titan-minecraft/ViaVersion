@@ -169,7 +169,7 @@ public class ParticleRewriter<C extends ClientboundPacketType> implements com.vi
             rewriteParticle(wrapper.user(), smallExplosionParticle);
             rewriteParticle(wrapper.user(), largeExplosionParticle);
 
-            soundRewriter.soundHolderHandler().handle(wrapper);
+            soundRewriter.handleSoundHolder(wrapper);
         });
     }
 
@@ -186,7 +186,7 @@ public class ParticleRewriter<C extends ClientboundPacketType> implements com.vi
             }
 
             passthroughParticle(wrapper); // Explosion particle
-            soundRewriter.soundHolderHandler().handle(wrapper);
+            soundRewriter.handleSoundHolder(wrapper);
         });
     }
 
@@ -205,7 +205,32 @@ public class ParticleRewriter<C extends ClientboundPacketType> implements com.vi
             }
 
             passthroughParticle(wrapper); // Explosion particle
-            soundRewriter.soundHolderHandler().handle(wrapper);
+            soundRewriter.handleSoundHolder(wrapper);
+
+            final int blockParticles = wrapper.passthrough(Types.VAR_INT);
+            for (int i = 0; i < blockParticles; i++) {
+                passthroughParticle(wrapper);
+                wrapper.passthrough(Types.FLOAT); // Scaling
+                wrapper.passthrough(Types.FLOAT); // Speed
+                wrapper.passthrough(Types.VAR_INT); // Weight
+            }
+        });
+    }
+
+    public void registerExplode26_4(final C packetType) {
+        final SoundRewriter<C> soundRewriter = new SoundRewriter<>(protocol);
+        protocol.registerClientbound(packetType, wrapper -> {
+            wrapper.passthrough(Types.DOUBLE); // X
+            wrapper.passthrough(Types.DOUBLE); // Y
+            wrapper.passthrough(Types.DOUBLE); // Z
+            wrapper.passthrough(Types.FLOAT); // Radius
+            wrapper.passthrough(Types.INT); // Block count
+            if (wrapper.passthrough(Types.BOOLEAN)) {
+                passthroughParticle(wrapper); // Explosion particle
+            }
+            if (wrapper.passthrough(Types.BOOLEAN)) {
+                soundRewriter.handleSoundHolder(wrapper);
+            }
 
             final int blockParticles = wrapper.passthrough(Types.VAR_INT);
             for (int i = 0; i < blockParticles; i++) {

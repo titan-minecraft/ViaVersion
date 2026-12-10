@@ -59,6 +59,7 @@ import com.viaversion.viaversion.protocols.v1_20to1_20_2.packet.ServerboundConfi
 import com.viaversion.viaversion.rewriter.BlockRewriter;
 import com.viaversion.viaversion.rewriter.TagRewriter;
 import com.viaversion.viaversion.rewriter.text.JsonNBTComponentRewriter;
+import com.viaversion.viaversion.util.Limit;
 import com.viaversion.viaversion.util.ProtocolLogger;
 import java.util.BitSet;
 import java.util.HashSet;
@@ -122,10 +123,11 @@ public final class Protocol1_20_3To1_20_5 extends AbstractProtocol<ClientboundPa
 
         registerServerbound(ServerboundPackets1_20_5.CHAT, wrapper -> {
             wrapper.passthrough(Types.STRING); // Message
-            wrapper.passthrough(Types.LONG); // Timestamp
+            final long timestamp = wrapper.passthrough(Types.LONG);
 
             final ProtocolStorables1_20_5 storables = wrapper.user().storables(this);
             final AcknowledgedMessagesStorage storage = storables.acknowledgedMessages();
+            storage.setLastTimestamp(timestamp);
             final long salt = wrapper.read(Types.LONG);
             final byte[] signature = wrapper.read(Types.OPTIONAL_SIGNATURE_BYTES);
             if (storage.isSecureChatEnforced()) {
@@ -142,13 +144,14 @@ public final class Protocol1_20_3To1_20_5 extends AbstractProtocol<ClientboundPa
         });
         registerServerbound(ServerboundPackets1_20_5.CHAT_COMMAND_SIGNED, ServerboundPackets1_20_3.CHAT_COMMAND, wrapper -> {
             wrapper.passthrough(Types.STRING); // Command
-            wrapper.passthrough(Types.LONG); // Timestamp
+            final long timestamp = wrapper.passthrough(Types.LONG);
 
             // See above, strip signatures if we can to prevent verification of possibly bad signatures
             final ProtocolStorables1_20_5 storables = wrapper.user().storables(this);
             final AcknowledgedMessagesStorage storage = storables.acknowledgedMessages();
+            storage.setLastTimestamp(timestamp);
             final long salt = wrapper.read(Types.LONG);
-            final int signatures = wrapper.read(Types.VAR_INT);
+            final int signatures = Limit.max(wrapper.read(Types.VAR_INT), 8);
             if (storage.isSecureChatEnforced()) {
                 wrapper.write(Types.LONG, salt);
                 wrapper.write(Types.VAR_INT, signatures);
@@ -181,12 +184,15 @@ public final class Protocol1_20_3To1_20_5 extends AbstractProtocol<ClientboundPa
         registerServerbound(ServerboundPackets1_20_5.CHAT_COMMAND, wrapper -> {
             wrapper.passthrough(Types.STRING); // Command
 
-            wrapper.write(Types.LONG, System.currentTimeMillis()); // Timestamp
+            // Reuse the client's last timestamp to prevent kicks when the client's time is out of sync.
+            // 1.19-1.19.2 servers may consider it expired, but such is life. Other versions are ok with this since the command is unsigned
+            final ProtocolStorables1_20_5 storables = wrapper.user().storables(this);
+            final AcknowledgedMessagesStorage storage = storables.acknowledgedMessages();
+            wrapper.write(Types.LONG, storage.lastTimestamp()); // Timestamp
             wrapper.write(Types.LONG, 0L); // Salt
             wrapper.write(Types.VAR_INT, 0); // No signatures
 
-            final ProtocolStorables1_20_5 storables = wrapper.user().storables(this);
-            writeSpoofedChatAck(wrapper, storables.acknowledgedMessages());
+            writeSpoofedChatAck(wrapper, storage);
         });
         registerServerbound(ServerboundPackets1_20_5.CHAT_SESSION_UPDATE, wrapper -> {
             // Delay this until we know whether the server enforces secure chat

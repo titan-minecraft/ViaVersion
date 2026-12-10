@@ -35,16 +35,37 @@ import com.viaversion.viaversion.api.type.types.EnumType;
 import com.viaversion.viaversion.util.Copyable;
 import com.viaversion.viaversion.util.Rewritable;
 import io.netty.buffer.ByteBuf;
+import org.checkerframework.checker.nullness.qual.Nullable;
 
-public record Consumable1_21_2(float consumeSeconds, int animationType, Holder<SoundEvent> sound,
+/**
+ * @param sound consume sound, only nullable in 26.4+
+ */
+public record Consumable1_21_2(float consumeSeconds, int animationType, @Nullable Holder<SoundEvent> sound,
                                boolean hasConsumeParticles,
                                ConsumeEffect<?>[] consumeEffects) implements Copyable, Rewritable {
 
     public static final Type<Consumable1_21_2> TYPE1_21_2 = new ConsumableType(ConsumeEffect.ARRAY_TYPE1_21_2, EnumTypes.ITEM_USE_ANIMATION);
     public static final Type<Consumable1_21_2> TYPE1_21_5 = new ConsumableType(ConsumeEffect.ARRAY_TYPE1_21_2, EnumTypes.ITEM_USE_ANIMATION1_21_5);
     public static final Type<Consumable1_21_2> TYPE26_3 = new ConsumableType(ConsumeEffect.ARRAY_TYPE26_3, EnumTypes.ITEM_USE_ANIMATION);
+    public static final Type<Consumable1_21_2> TYPE26_4 = new ConsumableType(ConsumeEffect.ARRAY_TYPE26_3, EnumTypes.ITEM_USE_ANIMATION) {
+        @Override
+        protected @Nullable Holder<SoundEvent> readSound(final ByteBuf buffer) {
+            return Types.OPTIONAL_SOUND_EVENT.read(buffer);
+        }
 
-    private static final class ConsumableType extends Type<Consumable1_21_2> {
+        @Override
+        protected void writeSound(final ByteBuf buffer, final @Nullable Holder<SoundEvent> sound) {
+            Types.OPTIONAL_SOUND_EVENT.write(buffer, sound);
+        }
+
+        @Override
+        protected void writeSound(final Ops.MapSerializer map, final Ops ops, final @Nullable Holder<SoundEvent> sound) {
+            // No default value anymore, an absent sound means no sound
+            map.writeOptional("sound", Types.SOUND_EVENT, sound);
+        }
+    };
+
+    private static class ConsumableType extends Type<Consumable1_21_2> {
 
         private final Type<ConsumeEffect<?>[]> consumeEffectType;
         private final EnumType animationType;
@@ -59,7 +80,7 @@ public record Consumable1_21_2(float consumeSeconds, int animationType, Holder<S
         public Consumable1_21_2 read(final ByteBuf buffer) {
             final float consumeSeconds = buffer.readFloat();
             final int animationType = Types.VAR_INT.readPrimitive(buffer);
-            final Holder<SoundEvent> sound = Types.SOUND_EVENT.read(buffer);
+            final Holder<SoundEvent> sound = readSound(buffer);
             final boolean hasConsumeParticles = buffer.readBoolean();
             final ConsumeEffect<?>[] consumeEffects = consumeEffectType.read(buffer);
             return new Consumable1_21_2(consumeSeconds, animationType, sound, hasConsumeParticles, consumeEffects);
@@ -69,27 +90,42 @@ public record Consumable1_21_2(float consumeSeconds, int animationType, Holder<S
         public void write(final ByteBuf buffer, final Consumable1_21_2 value) {
             buffer.writeFloat(value.consumeSeconds);
             Types.VAR_INT.writePrimitive(buffer, value.animationType);
-            Types.SOUND_EVENT.write(buffer, value.sound);
+            writeSound(buffer, value.sound);
             buffer.writeBoolean(value.hasConsumeParticles);
             consumeEffectType.write(buffer, value.consumeEffects);
         }
 
         @Override
         public void write(final Ops ops, final Consumable1_21_2 value) {
+            ops.writeMap(map -> {
+                map.writeOptional("consume_seconds", Types.FLOAT, value.consumeSeconds, 1.6F)
+                    .writeOptional("animation", animationType, value.animationType, 1);
+                writeSound(map, ops, value.sound);
+                map.writeOptional("has_consume_particles", Types.BOOLEAN, value.hasConsumeParticles, true)
+                    .writeOptional("on_consume_effects", consumeEffectType, value.consumeEffects, new ConsumeEffect<?>[0]);
+            });
+        }
+
+        protected @Nullable Holder<SoundEvent> readSound(final ByteBuf buffer) {
+            return Types.SOUND_EVENT.read(buffer);
+        }
+
+        protected void writeSound(final ByteBuf buffer, final @Nullable Holder<SoundEvent> sound) {
+            Types.SOUND_EVENT.write(buffer, sound);
+        }
+
+        protected void writeSound(final Ops.MapSerializer map, final Ops ops, final @Nullable Holder<SoundEvent> sound) {
             final Holder<SoundEvent> defaultSound = Holder.of(ops.context().registryAccess().id(MappingData.MappingType.SOUND, "entity.generic.eat"));
-            ops.writeMap(map -> map
-                .writeOptional("consume_seconds", Types.FLOAT, value.consumeSeconds, 1.6F)
-                .writeOptional("animation", animationType, value.animationType, 1)
-                .writeOptional("sound", Types.SOUND_EVENT, value.sound, defaultSound)
-                .writeOptional("has_consume_particles", Types.BOOLEAN, value.hasConsumeParticles, true)
-                .writeOptional("on_consume_effects", consumeEffectType, value.consumeEffects, new ConsumeEffect<?>[0]));
+            map.writeOptional("sound", Types.SOUND_EVENT, sound, defaultSound);
         }
     }
 
     @Override
     public Consumable1_21_2 rewrite(final UserConnection connection, final Protocol<?, ?, ?, ?> protocol, final boolean clientbound) {
         final Holder<SoundEvent> soundHolder = SoundEvent.rewriteHolder(this.sound, Rewritable.soundRewriteFunction(protocol, clientbound));
-        return soundHolder == this.sound ? this : new Consumable1_21_2(consumeSeconds, animationType, soundHolder, hasConsumeParticles, consumeEffects);
+        final ConsumeEffect<?>[] consumeEffects = ConsumeEffect.rewrite(this.consumeEffects, connection, protocol, clientbound);
+        return soundHolder == this.sound && consumeEffects == this.consumeEffects ? this
+            : new Consumable1_21_2(consumeSeconds, animationType, soundHolder, hasConsumeParticles, consumeEffects);
     }
 
     @Override

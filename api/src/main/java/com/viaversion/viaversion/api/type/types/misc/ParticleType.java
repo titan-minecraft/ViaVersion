@@ -281,5 +281,15 @@ public class ParticleType extends DynamicType<Particle> {
                 .reader("geyser_poof", Readers.GEYSER_BASE)
                 .reader("geyser_plume", Readers.GEYSER);
         }
+
+        public static void fill26_4(final Protocol<?, ?, ?, ?> protocol) {
+            fill1_21_9(protocol)
+                .reader("geyser", Readers.GEYSER)
+                .reader("geyser_base", Readers.GEYSER_BASE)
+                .reader("geyser_poof", Readers.GEYSER_BASE)
+                .reader("geyser_plume", Readers.GEYSER)
+                .reader("current_down", Readers.POWER) // Radius
+                .reader("bubble_column_up", Readers.POWER); // Pop chance
+        }
     }
 }

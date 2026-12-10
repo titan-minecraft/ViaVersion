@@ -31,6 +31,7 @@ import com.viaversion.viaversion.protocols.v1_16_4to1_17.packet.ClientboundPacke
 import com.viaversion.viaversion.protocols.v1_16_4to1_17.packet.ServerboundPackets1_17;
 import com.viaversion.viaversion.rewriter.ItemRewriter;
 import com.viaversion.viaversion.rewriter.RecipeRewriter;
+import com.viaversion.viaversion.util.Limit;
 
 public final class ItemPacketRewriter1_17 extends ItemRewriter<ClientboundPackets1_16_2, ServerboundPackets1_17, Protocol1_16_4To1_17> {
 
@@ -55,7 +56,7 @@ public final class ItemPacketRewriter1_17 extends ItemRewriter<ClientboundPacket
 
                 handler(wrapper -> {
                     // Affected items - throw them away!
-                    int length = wrapper.read(Types.VAR_INT);
+                    int length = Limit.max(wrapper.read(Types.VAR_INT), 128);
                     for (int i = 0; i < length; i++) {
                         wrapper.read(Types.SHORT); // Slot
                         wrapper.read(Types.ITEM1_13_2);
@@ -75,6 +76,19 @@ public final class ItemPacketRewriter1_17 extends ItemRewriter<ClientboundPacket
                     }
 
                     wrapper.write(Types.ITEM1_13_2, item);
+
+                    if (shouldIgnore1_20_5ClickItems(wrapper.user())) {
+                        // Servers before 1.17 wil ignore all further clicks until the rejection is acknowledged
+                        final byte containerId = wrapper.get(Types.BYTE, 0);
+                        wrapper.sendToServer(Protocol1_16_4To1_17.class);
+                        wrapper.cancel();
+
+                        final PacketWrapper acknowledgement = wrapper.create(ServerboundPackets1_16_2.CONTAINER_ACK);
+                        acknowledgement.write(Types.BYTE, containerId);
+                        acknowledgement.write(Types.SHORT, (short) 0); // Action
+                        acknowledgement.write(Types.BOOLEAN, true); // Accept
+                        acknowledgement.sendToServer(Protocol1_16_4To1_17.class);
+                    }
                 });
             }
         });

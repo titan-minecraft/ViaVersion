@@ -149,6 +149,13 @@ public interface ViaVersionConfig extends Config {
     boolean isAutoTeam();
 
     /**
+     * Get the team name used if the {@link isAutoTeam()} option is enabled.
+     *
+     * @return The auto team name.
+     */
+    String getAutoTeamName();
+
+    /**
      * Get the maximum number of packets a client can send per second.
      *
      * @return The number of packets a client can send per second.
@@ -501,6 +508,13 @@ public interface ViaVersionConfig extends Config {
     boolean handleInvalidItemCount();
 
     /**
+     * Backs up the original data of nested items (e.g. in containers or bundles) for 1.20.5+ clients on 1.20.4 and older servers.
+     *
+     * @return true if enabled
+     */
+    boolean backupNestedItems();
+
+    /**
      * Tries to cancel block break/place sounds sent by 1.8 servers to 1.9+ clients to prevent them from playing twice
      *
      * @return true if enabled
@@ -545,6 +559,29 @@ public interface ViaVersionConfig extends Config {
     boolean use1_8HitboxMargin();
 
     /**
+     * If enabled, the glowing/elytra flying entity status bits sent by 1.8 (or older) servers are removed for 1.9+ clients.
+     *
+     * @return true if enabled
+     */
+    boolean validate1_8EntityStatusBits();
+
+    /**
+     * If enabled, 1.20.5+ clients on 1.20.4 (or older) servers can't jump with negative jump boost,
+     * emulated through the jump strength attribute while hiding the effect.
+     *
+     * @return true if enabled
+     */
+    boolean emulateNegativeJumpBoost();
+
+    /**
+     * If enabled, item data sent by 1.20.5-1.21.4 clients in container clicks is skipped without being read,
+     * forcing the server to resync the inventory instead.
+     *
+     * @return true if enabled
+     */
+    boolean ignore1_20_5To1_21_4ClickItems();
+
+    /**
      * If enabled, ViaVersion will send the native client version to the server on connect via a plugin message.
      *
      * @return true if enabled
@@ -557,4 +594,11 @@ public interface ViaVersionConfig extends Config {
      * @return true if enabled
      */
     boolean sendServerDetails();
+
+    /**
+     * Allows 26.4+ clients to join older online-mode Spigot/Paper servers without a proxy by letting ViaVersion perform the 26.4 login key exchange and translate the server's session check.
+     *
+     * @return true if enabled
+     */
+    boolean translateOnlineModeLogin();
 }

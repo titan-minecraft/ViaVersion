@@ -19,6 +19,7 @@ package com.viaversion.viaversion.protocols.v1_8to1_9.task;
 
 import com.viaversion.viaversion.api.Via;
 import com.viaversion.viaversion.api.connection.UserConnection;
+import com.viaversion.viaversion.api.protocol.version.ProtocolVersion;
 import com.viaversion.viaversion.protocols.v1_8to1_9.provider.MovementTransmitterProvider;
 import com.viaversion.viaversion.protocols.v1_8to1_9.storage.MovementTracker;
 
@@ -31,13 +32,17 @@ public final class IdlePacketTask implements Runnable {
                 continue;
             }
 
+            if (connection.getProtocolInfo().protocolVersion().newerThanOrEqualTo(ProtocolVersion.v1_21_2)) {
+                continue; // Use client_tick_end for 1.21.2+ clients instead
+            }
+
             final MovementTracker tracker = connection.get(MovementTracker.class);
             if (tracker == null) {
                 continue;
             }
 
             final long nextIdleUpdate = tracker.getNextIdlePacket();
-            if (nextIdleUpdate <= System.currentTimeMillis()) {
+            if (nextIdleUpdate <= System.currentTimeMillis() && tracker.countMovement()) {
                 Via.getManager().getProviders().get(MovementTransmitterProvider.class).sendPlayer(connection);
             }
         }

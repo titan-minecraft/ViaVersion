@@ -194,6 +194,10 @@ enforce-secure-chat: false
 # Handles items with invalid count values (higher than max stack size) on 1.20.3 servers.
 handle-invalid-item-count: false
 #
+# Backs up the original data of nested items (e.g. in shulker boxes or bundles) for 1.20.5+ clients on 1.20.4 and older servers.
+# This keeps their data intact when taken out individually in creative mode, but greatly increases the size of deeply nested items.
+backup-nested-items: false
+#
 # Hides sidebar scoreboard numbers for 1.20.3+ clients on older server versions.
 hide-scoreboard-numbers: false
 #
@@ -202,6 +206,17 @@ fix-1_21-placement-rotation: true
 #
 # If enabled, cancel swing packets sent while having an inventory opened on 1.15.2 and below servers. This can cause false positives with anti-cheat plugins.
 cancel-swing-in-inventory: true
+#
+# If enabled, 1.20.5+ clients on 1.20.4 or older servers can't jump with negative jump boost levels (the effect icon is hidden while active)
+emulate-negative-jump-boost: true
+#
+# If enabled, item data sent by 1.20.5-1.21.4 clients when clicking in inventories is dropped without being read, making the server always resync the inventory instead, working around protocol exploits.
+# Even with this option enabled, it's recommended to instead block the full range of clients instead.
+ignore-1_20_5-1_21_4-click-items: true
+#
+# Allows 26.4+ clients to join older online-mode Spigot/Paper servers without a proxy by letting ViaVersion perform the 26.4 login key exchange and translate the server's session check.
+# Only affects clients that would otherwise be disconnected; where the server does not support it, they are still disconnected.
+translate-online-mode-login: false
 #
 #----------------------------------------------------------#
 #             1.9+ CLIENTS ON 1.8 SERVERS OPTIONS          #
@@ -212,6 +227,8 @@ cancel-swing-in-inventory: true
 prevent-collision: true
 # If the above is true, should we automatically team players until you do?
 auto-team: true
+# If the above is true, what should the team name be?
+auto-team-name: viaversion
 # When enabled, 1.9+ will be able to block by using shields
 shield-blocking: true
 # If this setting is active, the main hand is used instead of the off-hand to trigger the blocking of the player.
@@ -248,3 +265,5 @@ left-handed-handling: true
 cancel-block-sounds: true
 # If enabled, 1.21.11+ clients on 1.8 servers will get wider entity hitboxes when attacking with items
 use-1_8-hitbox-margin: true
+# Removes the glowing/elytra flying entity status bits sent by 1.8 servers, which are ignored by 1.8 clients but rendered by 1.9+ clients
+validate-1_8-entity-status-bits: true

@@ -43,6 +43,9 @@ import java.util.Arrays;
 public class WorldPacketRewriter1_14 {
     public static final int SERVERSIDE_VIEW_DISTANCE = 64;
     private static final byte[] FULL_LIGHT = new byte[2048];
+    private static final byte NON_AIR = 1;
+    private static final byte MOTION_BLOCKING = 2;
+    private static final byte NON_FULL = 4;
     public static int air;
     public static int voidAir;
     public static int caveAir;
@@ -146,23 +149,40 @@ public class WorldPacketRewriter1_14 {
                     continue;
                 }
 
+                // Look up each block state of the palette once, instead of once per block
+                boolean nonFullBlockLightFix = Via.getConfig().isNonFullBlockLightFix();
+                byte[] paletteFlags = new byte[blocks.size()];
+                for (int i = 0; i < paletteFlags.length; i++) {
+                    int id = blocks.idByIndex(i);
+                    if (id == air || id == voidAir || id == caveAir) continue;
+
+                    byte flags = NON_AIR;
+                    if (protocol.getMappingData().getMotionBlocking().contains(id)) {
+                        flags |= MOTION_BLOCKING;
+                    }
+                    if (nonFullBlockLightFix && protocol.getMappingData().getNonFullBlocks().contains(id)) {
+                        flags |= NON_FULL;
+                    }
+                    paletteFlags[i] = flags;
+                }
+
                 int nonAirBlockCount = 0;
                 int sy = s << 4;
                 for (int idx = 0; idx < ChunkSection.SIZE; idx++) {
-                    int id = blocks.idAt(idx);
-                    if (id == air || id == voidAir || id == caveAir) continue;
+                    byte flags = paletteFlags[blocks.paletteIndexAt(idx)];
+                    if (flags == 0) continue;
                     nonAirBlockCount++;
 
                     int xz = idx & 0xFF;
                     int y = ChunkSection.yFromIndex(idx);
                     worldSurface[xz] = sy + y + 1; // +1 (top of the block)
 
-                    if (protocol.getMappingData().getMotionBlocking().contains(id)) {
+                    if ((flags & MOTION_BLOCKING) != 0) {
                         motionBlocking[xz] = sy + y + 1; // +1 (top of the block)
                     }
 
                     // Manually update light for non-full blocks (block light must not be sent)
-                    if (Via.getConfig().isNonFullBlockLightFix() && protocol.getMappingData().getNonFullBlocks().contains(id)) {
+                    if ((flags & NON_FULL) != 0) {
                         int x = ChunkSection.xFromIndex(idx);
                         int z = ChunkSection.zFromIndex(idx);
                         setNonFullLight(chunk, section, s, x, y, z);
@@ -385,7 +405,7 @@ public class WorldPacketRewriter1_14 {
 
         if (skyLight != 0) {
             if (!section.getLight().hasSkyLight()) {
-                byte[] newSkyLight = new byte[2028];
+                byte[] newSkyLight = new byte[2048];
                 section.getLight().setSkyLight(newSkyLight);
             }
 

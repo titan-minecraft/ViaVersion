@@ -25,6 +25,7 @@ import com.viaversion.viaversion.api.minecraft.BlockPosition;
 import com.viaversion.viaversion.api.minecraft.HolderSet;
 import com.viaversion.viaversion.api.minecraft.RegistryEntry;
 import com.viaversion.viaversion.api.minecraft.RegistryType;
+import com.viaversion.viaversion.api.minecraft.TagData;
 import com.viaversion.viaversion.api.minecraft.data.StructuredDataKey;
 import com.viaversion.viaversion.api.minecraft.data.version.StructuredDataKeys26_2;
 import com.viaversion.viaversion.api.minecraft.data.version.StructuredDataKeys26_3;
@@ -36,10 +37,12 @@ import com.viaversion.viaversion.api.protocol.AbstractProtocol;
 import com.viaversion.viaversion.api.protocol.packet.PacketWrapper;
 import com.viaversion.viaversion.api.protocol.packet.provider.PacketTypesProvider;
 import com.viaversion.viaversion.api.protocol.packet.provider.SimplePacketTypesProvider;
+import com.viaversion.viaversion.api.protocol.version.ProtocolVersion;
 import com.viaversion.viaversion.api.type.Types;
 import com.viaversion.viaversion.api.type.types.misc.ParticleType;
 import com.viaversion.viaversion.api.type.types.version.Types1_20_5;
 import com.viaversion.viaversion.api.type.types.version.VersionedTypes;
+import com.viaversion.viaversion.connection.ProtocolStorablesBase;
 import com.viaversion.viaversion.protocols.v1_21_11to26_1.packet.ClientboundPacket26_1;
 import com.viaversion.viaversion.protocols.v1_21_11to26_1.packet.ClientboundPackets26_1;
 import com.viaversion.viaversion.protocols.v1_21_11to26_1.packet.ServerboundPacket26_1;
@@ -58,13 +61,16 @@ import com.viaversion.viaversion.protocols.v26_2to26_3.rewriter.ComponentRewrite
 import com.viaversion.viaversion.protocols.v26_2to26_3.rewriter.EntityPacketRewriter26_3;
 import com.viaversion.viaversion.protocols.v26_2to26_3.rewriter.RecipeDisplayRewriter26_3;
 import com.viaversion.viaversion.protocols.v26_2to26_3.rewriter.RegistryDataRewriter26_3;
+import com.viaversion.viaversion.protocols.v26_2to26_3.storage.ProtocolStorables26_3;
 import com.viaversion.viaversion.rewriter.BlockRewriter;
 import com.viaversion.viaversion.rewriter.ParticleRewriter;
 import com.viaversion.viaversion.rewriter.RecipeDisplayRewriter;
 import com.viaversion.viaversion.rewriter.RegistryDataRewriter;
 import com.viaversion.viaversion.rewriter.TagRewriter;
 import com.viaversion.viaversion.rewriter.text.NBTComponentRewriter;
+import java.util.ArrayList;
 import java.util.BitSet;
+import java.util.List;
 
 import static com.viaversion.viaversion.util.ProtocolUtil.packetTypeMap;
 
@@ -105,7 +111,27 @@ public final class Protocol26_2To26_3 extends AbstractProtocol<ClientboundPacket
     private final BlockItemPacketRewriter26_3 itemRewriter = new BlockItemPacketRewriter26_3(this);
     private final BlockRewriter<ClientboundPacket26_1> blockRewriter = new BlockPacketRewriter26_3(this);
     private final ParticleRewriter<ClientboundPacket26_1> particleRewriter = new ParticleRewriter<>(this);
-    private final TagRewriter<ClientboundPacket26_1> tagRewriter = new TagRewriter<>(this);
+    private final TagRewriter<ClientboundPacket26_1> tagRewriter = new TagRewriter<>(this) {
+        @Override
+        public void handle(final PacketWrapper wrapper, final RegistryType registryType) {
+            final ProtocolStorables26_3 storables = wrapper.user().storables(Protocol26_2To26_3.this);
+            if (registryType != RegistryType.DAMAGE_TYPE || storables.referencedDamageTypeTags().isEmpty()) {
+                super.handle(wrapper, registryType);
+                return;
+            }
+
+            // Unknown tags never matched before 26.3, so bind the referenced tags the server doesn't send as empty
+            final List<TagData> newTags = new ArrayList<>();
+            final List<TagData> registeredNewTags = getNewTags(registryType);
+            if (registeredNewTags != null) {
+                newTags.addAll(registeredNewTags);
+            }
+            for (final String tag : storables.referencedDamageTypeTags()) {
+                newTags.add(new TagData(tag, new int[0]));
+            }
+            handle(wrapper, getRewriter(registryType), newTags, null, null);
+        }
+    };
     private final NBTComponentRewriter<ClientboundPacket26_1> componentRewriter = new ComponentRewriter26_3(this);
     private final RecipeDisplayRewriter<ClientboundPacket26_1> recipeRewriter = new RecipeDisplayRewriter26_3<>(this) {
         @Override
@@ -129,24 +155,14 @@ public final class Protocol26_2To26_3 extends AbstractProtocol<ClientboundPacket
             tag.putString("palette_id", BlockItemPacketRewriter26_3.trimPaletteId(assetName.getValue()));
         });
 
-        appendClientbound(ClientboundConfigurationPackets1_21_9.FINISH_CONFIGURATION, wrapper -> {
-            final PacketWrapper clocksPacket = wrapper.create(ClientboundConfigurationPackets26_3.REGISTRY_DATA);
-            clocksPacket.write(Types.STRING, "decorated_pot_pattern");
-            final RegistryEntry[] entries = new RegistryEntry[POT_PATTERNS.length];
-            for (int i = 0; i < POT_PATTERNS.length; i++) {
-                final String key = POT_PATTERNS[i];
-                final CompoundTag tag = new CompoundTag();
-                tag.putString("asset_id", key + "_pottery_pattern");
-                entries[i] = new RegistryEntry(key, tag);
-            }
-            clocksPacket.write(Types.REGISTRY_ENTRY_ARRAY, entries);
-            clocksPacket.send(Protocol26_2To26_3.class);
-
-            final PacketWrapper blockTransformersPacket = wrapper.create(ClientboundConfigurationPackets26_3.REGISTRY_DATA);
-            blockTransformersPacket.write(Types.STRING, "block_transformer");
-            blockTransformersPacket.write(Types.REGISTRY_ENTRY_ARRAY, registryDataRewriter.entriesFromTag(MAPPINGS.blockTransformerRegistry()));
-            blockTransformersPacket.send(Protocol26_2To26_3.class);
-        });
+        final RegistryEntry[] potPatterns = new RegistryEntry[POT_PATTERNS.length];
+        for (int i = 0; i < POT_PATTERNS.length; i++) {
+            final String key = POT_PATTERNS[i];
+            final CompoundTag tag = new CompoundTag();
+            tag.putString("asset_id", key + "_pottery_pattern");
+            potPatterns[i] = new RegistryEntry(key, tag);
+        }
+        registryDataRewriter.addEntries("decorated_pot_pattern", potPatterns);
 
         replaceClientbound(ClientboundPackets26_1.PLAYER_CHAT, wrapper -> {
             wrapper.passthrough(Types.VAR_INT); // Index
@@ -208,8 +224,10 @@ public final class Protocol26_2To26_3 extends AbstractProtocol<ClientboundPacket
             // Copies, as later protocols rewrite the ids in place
             wrapper.write(Types.STRING, "minecraft:brewing_input");
             wrapper.write(Types.VAR_INT_ARRAY_PRIMITIVE, MAPPINGS.brewingInputIds().clone());
+            final ProtocolVersion serverVersion = wrapper.user().getProtocolInfo().serverProtocolVersion();
+            final int[] reagentIds = serverVersion.olderThan(ProtocolVersion.v1_21) ? MAPPINGS.legacyBrewingReagentIds() : MAPPINGS.brewingReagentIds();
             wrapper.write(Types.STRING, "minecraft:brewing_reagent");
-            wrapper.write(Types.VAR_INT_ARRAY_PRIMITIVE, MAPPINGS.brewingReagentIds().clone());
+            wrapper.write(Types.VAR_INT_ARRAY_PRIMITIVE, reagentIds.clone());
         });
     }
 
@@ -250,8 +268,14 @@ public final class Protocol26_2To26_3 extends AbstractProtocol<ClientboundPacket
             StructuredDataKey.WAXED, StructuredDataKey.CUSHION_COLOR, StructuredDataKey.ATTACK_ANIMATION, StructuredDataKey.INTERACT_ANIMATION);
 
         tagRewriter.renameTag(RegistryType.BLOCK, "convertable_to_mud", "convertible_to_mud");
+        registryDataRewriter.addEntries("block_transformer", registryDataRewriter.entriesFromTag(MAPPINGS.blockTransformerRegistry()));
 
         super.onMappingDataLoaded();
+    }
+
+    @Override
+    public ProtocolStorablesBase createStorables() {
+        return new ProtocolStorables26_3();
     }
 
     @Override

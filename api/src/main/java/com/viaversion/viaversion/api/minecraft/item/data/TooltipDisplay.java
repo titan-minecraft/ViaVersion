@@ -28,13 +28,21 @@ import com.viaversion.viaversion.api.protocol.Protocol;
 import com.viaversion.viaversion.api.type.Type;
 import com.viaversion.viaversion.api.type.Types;
 import com.viaversion.viaversion.util.Key;
+import com.viaversion.viaversion.util.Limit;
 import com.viaversion.viaversion.util.Rewritable;
 import io.netty.buffer.ByteBuf;
 import it.unimi.dsi.fastutil.ints.IntLinkedOpenHashSet;
 import it.unimi.dsi.fastutil.ints.IntSortedSet;
 
-public record TooltipDisplay(boolean hideTooltip,
+/**
+ * @param splitLines whether long tooltip lines are split, only present in 26.4+
+ */
+public record TooltipDisplay(boolean splitLines, boolean hideTooltip,
                              IntSortedSet hiddenComponents) implements Rewritable { // Keeping the ids raw makes this less annoying to deal with...
+
+    public TooltipDisplay(final boolean hideTooltip, final IntSortedSet hiddenComponents) {
+        this(true, hideTooltip, hiddenComponents);
+    }
 
     public static final Type<TooltipDisplay> TYPE = new Type<>(TooltipDisplay.class) {
 
@@ -42,7 +50,7 @@ public record TooltipDisplay(boolean hideTooltip,
         public TooltipDisplay read(final ByteBuf buffer) {
             final boolean hideTooltip = buffer.readBoolean();
             final IntSortedSet hiddenComponents = new IntLinkedOpenHashSet();
-            final int size = Types.VAR_INT.readPrimitive(buffer);
+            final int size = Limit.max(Types.VAR_INT.readPrimitive(buffer), 256);
             for (int i = 0; i < size; i++) {
                 hiddenComponents.add(Types.VAR_INT.readPrimitive(buffer));
             }
@@ -67,6 +75,40 @@ public record TooltipDisplay(boolean hideTooltip,
         }
     };
 
+    public static final Type<TooltipDisplay> TYPE26_4 = new Type<>(TooltipDisplay.class) {
+
+        @Override
+        public TooltipDisplay read(final ByteBuf buffer) {
+            final boolean splitLines = buffer.readBoolean();
+            final boolean hideTooltip = buffer.readBoolean();
+            final IntSortedSet hiddenComponents = new IntLinkedOpenHashSet();
+            final int size = Limit.max(Types.VAR_INT.readPrimitive(buffer), 256);
+            for (int i = 0; i < size; i++) {
+                hiddenComponents.add(Types.VAR_INT.readPrimitive(buffer));
+            }
+            return new TooltipDisplay(splitLines, hideTooltip, hiddenComponents);
+        }
+
+        @Override
+        public void write(final ByteBuf buffer, final TooltipDisplay value) {
+            buffer.writeBoolean(value.splitLines());
+            buffer.writeBoolean(value.hideTooltip());
+            Types.VAR_INT.writePrimitive(buffer, value.hiddenComponents().size());
+            for (int hiddenComponent : value.hiddenComponents()) {
+                Types.VAR_INT.writePrimitive(buffer, hiddenComponent);
+            }
+        }
+
+        @Override
+        public void write(final Ops ops, final TooltipDisplay value) {
+            final Key[] hiddenComponents = value.hiddenComponents.intStream().mapToObj(id -> ops.context().registryAccess().dataComponentType(id)).toArray(Key[]::new);
+            ops.writeMap(map -> map
+                .writeOptional("split_lines", Types.BOOLEAN, value.splitLines, true)
+                .writeOptional("hide_tooltip", Types.BOOLEAN, value.hideTooltip, false)
+                .writeOptional("hidden_components", Types.IDENTIFIER_ARRAY, hiddenComponents, new Key[0]));
+        }
+    };
+
     @Override
     public TooltipDisplay rewrite(final UserConnection connection, final Protocol<?, ?, ?, ?> protocol, final boolean clientbound) {
         if (hiddenComponents.isEmpty()) {
@@ -80,6 +122,6 @@ public record TooltipDisplay(boolean hideTooltip,
                 newHiddenComponents.add(mappedId);
             }
         }
-        return new TooltipDisplay(hideTooltip, newHiddenComponents);
+        return new TooltipDisplay(splitLines, hideTooltip, newHiddenComponents);
     }
 }

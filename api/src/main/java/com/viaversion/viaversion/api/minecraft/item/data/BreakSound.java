@@ -20,29 +20,24 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  * SOFTWARE.
  */
-package com.viaversion.viaversion.api.type.types.item;
+package com.viaversion.viaversion.api.minecraft.item.data;
 
-import com.viaversion.viaversion.api.minecraft.item.Item;
+import com.viaversion.viaversion.api.connection.UserConnection;
+import com.viaversion.viaversion.api.minecraft.Holder;
+import com.viaversion.viaversion.api.minecraft.SoundEvent;
+import com.viaversion.viaversion.api.protocol.Protocol;
+import com.viaversion.viaversion.api.type.TransformingType;
+import com.viaversion.viaversion.api.type.Type;
 import com.viaversion.viaversion.api.type.Types;
-import io.netty.buffer.ByteBuf;
+import com.viaversion.viaversion.util.Rewritable;
 
-public class ItemShortArrayType1_8 extends BaseItemArrayType {
+public record BreakSound(Holder<SoundEvent> sound) implements Rewritable {
 
-    @Override
-    public Item[] read(ByteBuf buffer) {
-        int amount = Types.SHORT.readPrimitive(buffer);
-        Item[] array = new Item[amount];
-        for (int i = 0; i < amount; i++) {
-            array[i] = Types.ITEM1_8.read(buffer);
-        }
-        return array;
-    }
+    public static final Type<BreakSound> TYPE = TransformingType.of(Types.SOUND_EVENT, BreakSound.class, BreakSound::new, BreakSound::sound);
 
     @Override
-    public void write(ByteBuf buffer, Item[] object) {
-        Types.SHORT.writePrimitive(buffer, (short) object.length);
-        for (Item o : object) {
-            Types.ITEM1_8.write(buffer, o);
-        }
+    public BreakSound rewrite(final UserConnection connection, final Protocol<?, ?, ?, ?> protocol, final boolean clientbound) {
+        final Holder<SoundEvent> sound = SoundEvent.rewriteHolder(this.sound, Rewritable.soundRewriteFunction(protocol, clientbound));
+        return this.sound == sound ? this : new BreakSound(sound);
     }
 }

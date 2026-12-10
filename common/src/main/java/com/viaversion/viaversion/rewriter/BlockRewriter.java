@@ -35,6 +35,7 @@ import com.viaversion.viaversion.api.minecraft.chunks.PaletteType;
 import com.viaversion.viaversion.api.protocol.Protocol;
 import com.viaversion.viaversion.api.protocol.packet.ClientboundPacketType;
 import com.viaversion.viaversion.api.protocol.packet.PacketWrapper;
+import com.viaversion.viaversion.api.rewriter.MappingDataListener;
 import com.viaversion.viaversion.api.type.Type;
 import com.viaversion.viaversion.api.type.Types;
 import com.viaversion.viaversion.util.MathUtil;
@@ -44,7 +45,7 @@ import java.util.List;
 import java.util.function.BiConsumer;
 import org.checkerframework.checker.nullness.qual.Nullable;
 
-public class BlockRewriter<C extends ClientboundPacketType> {
+public class BlockRewriter<C extends ClientboundPacketType> implements MappingDataListener {
     protected final Protocol<C, ?, ?, ?> protocol;
     private final Type<BlockPosition> positionType;
     private final Type<CompoundTag> compoundTagType;
@@ -305,20 +306,17 @@ public class BlockRewriter<C extends ClientboundPacketType> {
 
             final int blockEntityId = wrapper.read(Types.VAR_INT);
             final Mappings mappings = protocol.getMappingData().getBlockEntityMappings();
-            if (mappings != null) {
-                final int mappedBlockEntityId = mappings.getNewId(blockEntityId);
-                if (mappedBlockEntityId == -1) {
-                    wrapper.cancel();
-                    return;
-                }
-                wrapper.write(Types.VAR_INT, mappedBlockEntityId);
-            } else {
-                wrapper.write(Types.VAR_INT, blockEntityId);
+            final int mappedBlockEntityId = mappings != null ? mappings.getNewId(blockEntityId) : blockEntityId;
+            if (mappedBlockEntityId == -1) {
+                wrapper.cancel();
+                return;
             }
+
+            wrapper.write(Types.VAR_INT, mappedBlockEntityId);
 
             final CompoundTag tag = wrapper.passthrough(compoundTagType);
             if (tag != null) {
-                final BlockEntity blockEntity = new BlockEntityImpl(BlockEntity.pack(position.x(), position.z()), (short) position.y(), blockEntityId, tag);
+                final BlockEntity blockEntity = new BlockEntityImpl(BlockEntity.pack(position.x(), position.z()), (short) position.y(), mappedBlockEntityId, tag);
                 handleBlockEntity(wrapper.user(), blockEntity);
             }
         });

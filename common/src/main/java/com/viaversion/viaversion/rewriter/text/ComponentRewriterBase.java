@@ -309,7 +309,21 @@ public abstract class ComponentRewriterBase<C extends ClientboundPacketType> imp
     protected abstract void handleHoverEvent(final UserConnection connection, final JsonObject hoverEvent);
 
     protected void handleTranslate(final JsonObject object, final String translate) {
-        // To override if needed
+        final String mappedKey = mappedTranslationKey(translate);
+        if (mappedKey != null) {
+            object.addProperty("translate", mappedKey);
+        }
+    }
+
+    /**
+     * Returns the mapped translation key, or null if it should not be changed.
+     * Used by the default {@code handleTranslate} implementations for both json and tag components.
+     *
+     * @param translationKey translation key
+     * @return mapped translation key, or null if unchanged
+     */
+    protected @Nullable String mappedTranslationKey(final String translationKey) {
+        return null;
     }
 
     // -----------------------------------------------------------------------
@@ -357,7 +371,10 @@ public abstract class ComponentRewriterBase<C extends ClientboundPacketType> imp
     }
 
     protected void handleTranslate(final UserConnection connection, final CompoundTag parentTag, final StringTag translateTag) {
-        // To override if needed
+        final String mappedKey = mappedTranslationKey(translateTag.getValue());
+        if (mappedKey != null) {
+            translateTag.setValue(mappedKey);
+        }
     }
 
     protected abstract void handleHoverEvent(final UserConnection connection, final CompoundTag hoverEventTag);
@@ -418,6 +435,35 @@ public abstract class ComponentRewriterBase<C extends ClientboundPacketType> imp
         // Entity / block entity types
         handleTypedEntityData(componentsTag, "entity_data", protocol.getMappingData().getEntityMappings());
         handleTypedEntityData(componentsTag, "block_entity_data", protocol.getMappingData().getBlockEntityMappings());
+
+        handleTooltipDisplay(componentsTag);
+    }
+
+    private void handleTooltipDisplay(final CompoundTag componentsTag) {
+        final FullMappings mappings = protocol.getMappingData().getDataComponentSerializerMappings();
+        if (Mappings.isFullIdentity(mappings)) {
+            return;
+        }
+
+        final CompoundTag tooltipDisplay = TagUtil.getNamespacedCompoundTag(componentsTag, "tooltip_display");
+        if (tooltipDisplay == null) {
+            return;
+        }
+
+        final ListTag<StringTag> hiddenComponents = tooltipDisplay.getListTag("hidden_components", StringTag.class);
+        if (hiddenComponents == null) {
+            return;
+        }
+
+        // Remap or remove data component types that have been renamed or removed
+        hiddenComponents.getValue().removeIf(componentTag -> {
+            final String mappedId = mappings.mappedIdentifier(componentTag.getValue());
+            if (mappedId != null) {
+                componentTag.setValue(mappedId);
+                return false;
+            }
+            return true;
+        });
     }
 
     private void handleSoundEventTag(@Nullable final Tag soundEventTag, final FullMappings soundMappings) {

@@ -101,6 +101,12 @@ public final class EntityPacketRewriter1_20_2 extends EntityRewriter<Clientbound
                     final ConfigurationState configurationBridge = storables.configurationState();
                     if (!configurationBridge.setLastDimensionRegistry(dimensionRegistry)) {
                         // No change, so no need to re-enter the configuration state - just let this one through
+                        final PacketWrapper brandPacket = configurationBridge.brandPacket(wrapper.user());
+                        if (brandPacket != null) {
+                            // Older clients sent their brand after every join game, proxies rely on it when switching servers
+                            brandPacket.scheduleSendToServer(Protocol1_20To1_20_2.class);
+                        }
+
                         final PacketWrapper clientInformationPacket = configurationBridge.clientInformationPacket(wrapper.user());
                         if (clientInformationPacket != null) {
                             // Schedule the sending to ensure it arrives later, this fixes an issue where on
@@ -131,28 +137,21 @@ public final class EntityPacketRewriter1_20_2 extends EntityRewriter<Clientbound
             }
         });
 
-        protocol.registerClientbound(ClientboundPackets1_19_4.RESPAWN, new PacketHandlers() {
-            @Override
-            public void register() {
-                handler(wrapper -> {
-                    wrapper.passthrough(Types.STRING); // Dimension type
-                    wrapper.passthrough(Types.STRING); // World
-                    wrapper.passthrough(Types.LONG); // Seed
-                    wrapper.write(Types.BYTE, wrapper.read(Types.UNSIGNED_BYTE).byteValue()); // Gamemode
-                    wrapper.passthrough(Types.BYTE); // Previous gamemode
-                    wrapper.passthrough(Types.BOOLEAN); // Debug
-                    wrapper.passthrough(Types.BOOLEAN); // Flat
+        registerRespawn1_19(ClientboundPackets1_19_4.RESPAWN);
+        protocol.appendClientbound(ClientboundPackets1_19_4.RESPAWN, wrapper -> {
+            wrapper.passthrough(Types.LONG); // Seed
+            wrapper.write(Types.BYTE, wrapper.read(Types.UNSIGNED_BYTE).byteValue()); // Gamemode
+            wrapper.passthrough(Types.BYTE); // Previous gamemode
+            wrapper.passthrough(Types.BOOLEAN); // Debug
+            wrapper.passthrough(Types.BOOLEAN); // Flat
 
-                    // Move this to the end
-                    final byte dataToKeep = wrapper.read(Types.BYTE);
+            // Move this to the end
+            final byte dataToKeep = wrapper.read(Types.BYTE);
 
-                    wrapper.passthrough(Types.OPTIONAL_GLOBAL_POSITION); // Last death position
-                    wrapper.passthrough(Types.VAR_INT); // Portal cooldown
+            wrapper.passthrough(Types.OPTIONAL_GLOBAL_POSITION); // Last death position
+            wrapper.passthrough(Types.VAR_INT); // Portal cooldown
 
-                    wrapper.write(Types.BYTE, dataToKeep);
-                });
-                handler(worldDataTrackerHandlerByKey()); // Tracks world height and name for chunk data and entity (un)tracking
-            }
+            wrapper.write(Types.BYTE, dataToKeep);
         });
 
         protocol.registerClientbound(ClientboundPackets1_19_4.UPDATE_MOB_EFFECT, wrapper -> {

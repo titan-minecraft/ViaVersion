@@ -22,8 +22,21 @@ import com.viaversion.viaversion.api.connection.StorableObject;
 public class MovementTracker implements StorableObject {
     private static final long IDLE_PACKET_DELAY = 50L; // Update every 50ms (20tps)
     private static final long IDLE_PACKET_LIMIT = 20; // Max 20 ticks behind
+    private static final int DEATH_MOVEMENT_PACKETS = 20; // Length of the death animation in ticks
     private long nextIdlePacket;
     private boolean ground;
+    private boolean movementReceivedThisTick;
+    private int deathMovementPackets = -1; // -1 while alive
+
+    public void markMovementReceived() {
+        this.movementReceivedThisTick = true;
+    }
+
+    public boolean endClientTick() {
+        final boolean receivedMovement = this.movementReceivedThisTick;
+        this.movementReceivedThisTick = false;
+        return receivedMovement;
+    }
 
     public void incrementIdlePacket() {
         // Notify of next update
@@ -41,5 +54,40 @@ public class MovementTracker implements StorableObject {
 
     public void setGround(boolean ground) {
         this.ground = ground;
+    }
+
+    /**
+     * Whether the player has died and not respawned yet.
+     */
+    public boolean isDead() {
+        return deathMovementPackets != -1;
+    }
+
+    public void setDead(boolean dead) {
+        if (!dead) {
+            this.deathMovementPackets = -1;
+        } else if (this.deathMovementPackets == -1) {
+            this.deathMovementPackets = 0;
+        }
+    }
+
+    /**
+     * Counts a movement packet about to be sent to the server and returns whether it should be sent.
+     * <p>
+     * After dying, a 1.8 client keeps sending movement during the 20 ticks of its death animation, so the body still moves
+     * with knockback, and then stops. A 1.8 server advances the player's death animation once per accepted movement packet,
+     * marks the player dead after 20, and from then on would answer further movement with position corrections.
+     *
+     * @return false once the movement of the death animation has been sent
+     */
+    public boolean countMovement() {
+        if (deathMovementPackets == -1) {
+            return true;
+        }
+        if (deathMovementPackets >= DEATH_MOVEMENT_PACKETS) {
+            return false;
+        }
+        deathMovementPackets++;
+        return true;
     }
 }

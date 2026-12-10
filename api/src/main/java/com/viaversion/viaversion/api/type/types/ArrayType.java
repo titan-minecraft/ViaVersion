@@ -31,7 +31,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class ArrayType<T> extends Type<T[]> {
+    private static final int MAX_PRESIZED_LENGTH = 128;
     protected final Type<T> elementType;
+    private final T[] emptyArray;
     private final int maxLength;
 
     public ArrayType(Type<T> type) {
@@ -42,12 +44,14 @@ public class ArrayType<T> extends Type<T[]> {
         //noinspection unchecked
         super(type.getTypeName() + " Array", (Class<T[]>) getArrayClass(type.getOutputClass()));
         this.elementType = type;
+        this.emptyArray = createArray(0);
         this.maxLength = maxLength;
     }
 
     private ArrayType(Class<? super T[]> outputClass, Type<T> type, int maxLength) {
         super(type.getTypeName() + " Array", outputClass);
         this.elementType = type;
+        this.emptyArray = createArray(0);
         this.maxLength = maxLength;
     }
 
@@ -63,10 +67,14 @@ public class ArrayType<T> extends Type<T[]> {
             throw new IllegalArgumentException("Array length " + amount + " is longer than maximum " + maxLength);
         }
 
-        return amount < Short.MAX_VALUE ? readArray(buffer, amount) : readList(buffer, amount);
+        return amount <= MAX_PRESIZED_LENGTH ? readArray(buffer, amount) : readList(buffer, amount);
     }
 
     protected T[] readArray(ByteBuf buffer, int length) {
+        if (length == 0) {
+            return emptyArray;
+        }
+
         T[] array = createArray(length);
         for (int i = 0; i < length; i++) {
             array[i] = elementType.read(buffer);
@@ -79,7 +87,7 @@ public class ArrayType<T> extends Type<T[]> {
         for (int i = 0; i < length; i++) {
             list.add(elementType.read(buffer));
         }
-        return list.toArray(createArray(0));
+        return list.toArray(emptyArray);
     }
 
     private T[] createArray(int length) {

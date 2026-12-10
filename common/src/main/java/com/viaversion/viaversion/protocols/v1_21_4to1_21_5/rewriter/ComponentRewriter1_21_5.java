@@ -17,6 +17,7 @@
  */
 package com.viaversion.viaversion.protocols.v1_21_4to1_21_5.rewriter;
 
+import com.google.gson.JsonElement;
 import com.viaversion.nbt.tag.CompoundTag;
 import com.viaversion.nbt.tag.ListTag;
 import com.viaversion.nbt.tag.StringTag;
@@ -24,6 +25,9 @@ import com.viaversion.nbt.tag.Tag;
 import com.viaversion.viaversion.api.Via;
 import com.viaversion.viaversion.api.connection.UserConnection;
 import com.viaversion.viaversion.api.minecraft.data.StructuredDataKey;
+import com.viaversion.viaversion.api.protocol.packet.State;
+import com.viaversion.viaversion.api.type.Types;
+import com.viaversion.viaversion.protocols.base.ClientboundLoginPackets;
 import com.viaversion.viaversion.protocols.v1_21_4to1_21_5.Protocol1_21_4To1_21_5;
 import com.viaversion.viaversion.protocols.v1_21to1_21_2.packet.ClientboundPacket1_21_2;
 import com.viaversion.viaversion.rewriter.text.JsonNBTComponentRewriter;
@@ -315,6 +319,30 @@ public final class ComponentRewriter1_21_5 extends JsonNBTComponentRewriter<Clie
         final Tag contents = SerializerVersion.V1_21_4.toTag(SerializerVersion.V1_21_4.toComponent(value));
         processTag(connection, contents);
         return contents;
+    }
+
+    @Override
+    public void registerLoginDisconnect() {
+        // Still json, but with the new hover and click event format
+        protocol.registerClientbound(State.LOGIN, ClientboundLoginPackets.LOGIN_DISCONNECT, wrapper -> {
+            final JsonElement reason = wrapper.read(Types.COMPONENT);
+            wrapper.write(Types.COMPONENT, updateJson(wrapper.user(), reason));
+        });
+    }
+
+    private JsonElement updateJson(final UserConnection connection, final JsonElement element) {
+        try {
+            // Go through nbt to use the same conversion as for all other components
+            final Tag tag = SerializerVersion.V1_21_4.toTag(SerializerVersion.V1_21_4.toComponent(element));
+            processTag(connection, tag);
+            return SerializerVersion.V1_21_6.toJson(SerializerVersion.V1_21_6.toComponent(tag));
+        } catch (final Exception e) {
+            if (Via.getConfig().logTextComponentConversionErrors()) {
+                Via.getPlatform().getLogger().log(Level.SEVERE, "Error converting json text component: " + StringUtil.forLogging(element), e);
+            }
+            processText(connection, element);
+            return element;
+        }
     }
 
     public Tag uglyJsonToTag(final UserConnection connection, final String value) {
